@@ -1,31 +1,16 @@
 {
-  "packageId": "sample-quiz",
-  "version": "1.0.2",
-  "title": "Sample Quiz",
+  "packageId": "sample-shop",
+  "version": "1.0.3",
+  "title": "Sample Shop",
   "level": "demo",
   "entry": "index.html",
-  "activities": [
-    {
-      "id": "sample-quiz",
-      "title": "Sample Quiz",
-      "topic": "Arithmetic",
-      "type": "quiz",
-      "maxScore": 2
-    }
-  ],
-  "achievements": [
-    {
-      "id": "sample-star",
-      "kind": "badge",
-      "title": "Perfect Score",
-      "icon": "assets/badge.svg",
-      "description": "Answer every question correctly",
-      "checkedBy": "everloop"
-    }
-  ],
-  "rulesHash": "f493d5ec9e89aa2a96e58552a59ea34d9cf057f1e51ad40a4976d33379f3c4e9",
+  "subject": "demo",
+  "activities": [],
+  "achievements": [],
+  "rulesHash": "dbd6609bb2bffc59df6bc48233d434f75916519be9484c88932dee5a9fbbcdd9",
+  "contractHash": "d3b2e8bd1bf271eb2d39cfd1331770966e6236e23f8220fed3c4396f4d752e4f",
   "connector": {
-    "version": "1.0.0"
+    "version": "2.0.0"
   },
   "schemaVersion": 1
 }

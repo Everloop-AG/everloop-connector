@@ -17,8 +17,8 @@
       "severity": "error",
       "applies": ["js", "html"],
       "pattern": "\\b(?:fetch\\s*\\(|XMLHttpRequest|WebSocket|EventSource|navigator\\.sendBeacon|new\\s+Image\\s*\\(\\s*\\)\\s*\\.src\\s*=|import\\s*\\(\\s*[\"']https?:)",
-      "message": "Network call detected. Packages have no network access (the player blocks it). All data flows through EverLoop events, not HTTP.",
-      "fix": "Remove the network call. To record progress/scores/rewards, use the EverLoop.* event API. To read state, use EverLoop.progress.get/all, EverLoop.achievements.list and EverLoop.onUpdate."
+      "message": "Network call detected. Packages have no network access (the player blocks it). All data flows through the EverLoop connector, not HTTP.",
+      "fix": "Remove the network call. To write, use window.EverLoop.earn/purchase/setState/logEvent. To read, use window.EverLoop.getContext/getWallet/getInventory/getState."
     },
     {
       "id": "no-browser-storage",
@@ -26,7 +26,7 @@
       "applies": ["js", "html"],
       "pattern": "\\b(?:localStorage|sessionStorage|indexedDB|window\\.caches|document\\.cookie)\\b",
       "message": "Browser storage used. Packages must not store student data or progress locally — EverLoop is the single source of truth.",
-      "fix": "Replace progress saves with EverLoop.progress(activityId, {saveSlot}) (opaque resume blob) and read restored state with EverLoop.progress.get/all on resume."
+      "fix": "Replace local saves with window.EverLoop.setState(slot, blob) (opaque, size-capped resume blob) and read restored state with window.EverLoop.getState(slot) on resume."
     },
     {
       "id": "no-window-open",
@@ -42,7 +42,7 @@
       "applies": ["html"],
       "pattern": "<input[^>]*type\\s*=\\s*[\"']password[\"']|autocomplete\\s*=\\s*[\"'](?:username|current-password|new-password)[\"']|name\\s*=\\s*[\"'](?:password|passwd|login|email)[\"']",
       "message": "Login or password input found. Packages must never collect credentials or personal data; the student is already authenticated by EverLoop.",
-      "fix": "Remove the login/password fields. Use EverLoop.student.displayName if you need to greet the student."
+      "fix": "Remove the login/password fields. Use (await window.EverLoop.getContext()).studentName if you need to greet the student."
     },
     {
       "id": "no-analytics",

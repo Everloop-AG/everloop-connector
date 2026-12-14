@@ -1,0 +1,96 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "everloop/message_protocol/v1",
+  "title": "EverLoop connector request messages (iframe -> host -> backend /events)",
+  "description": "FROZEN. The backend validates every /launches/:id/events body against this before dispatch. additionalProperties:false everywhere; every string bounded; untrusted input.",
+  "type": "object",
+  "required": ["type", "schema_version", "event_id"],
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "required": ["type", "schema_version", "event_id", "subject", "amount", "source"],
+      "properties": {
+        "type": { "const": "everloop:earn" },
+        "schema_version": { "const": 1 },
+        "event_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+        "subject": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+        "amount": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "source": { "type": "string", "maxLength": 64 }
+      }
+    },
+    {
+      "additionalProperties": false,
+      "required": ["type", "schema_version", "event_id", "subject", "item_key", "price"],
+      "properties": {
+        "type": { "const": "everloop:purchase" },
+        "schema_version": { "const": 1 },
+        "event_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+        "subject": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+        "item_key": { "type": "string", "maxLength": 128 },
+        "price": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      }
+    },
+    {
+      "additionalProperties": false,
+      "required": ["type", "schema_version", "event_id", "slot", "blob"],
+      "properties": {
+        "type": { "const": "everloop:set-state" },
+        "schema_version": { "const": 1 },
+        "event_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+        "slot": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+        "blob": {}
+      }
+    },
+    {
+      "additionalProperties": false,
+      "required": ["type", "schema_version", "event_id", "event_type"],
+      "properties": {
+        "type": { "const": "everloop:log-event" },
+        "schema_version": { "const": 1 },
+        "event_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+        "event_type": { "type": "string", "maxLength": 64 },
+        "subject": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+        "data": { "type": "object" }
+      }
+    },
+    {
+      "additionalProperties": false,
+      "required": ["type", "schema_version", "event_id"],
+      "properties": {
+        "type": { "const": "everloop:get-context" },
+        "schema_version": { "const": 1 },
+        "event_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" }
+      }
+    },
+    {
+      "additionalProperties": false,
+      "required": ["type", "schema_version", "event_id", "subject"],
+      "properties": {
+        "type": { "const": "everloop:get-wallet" },
+        "schema_version": { "const": 1 },
+        "event_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+        "subject": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }
+      }
+    },
+    {
+      "additionalProperties": false,
+      "required": ["type", "schema_version", "event_id", "subject"],
+      "properties": {
+        "type": { "const": "everloop:get-inventory" },
+        "schema_version": { "const": 1 },
+        "event_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+        "subject": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }
+      }
+    },
+    {
+      "additionalProperties": false,
+      "required": ["type", "schema_version", "event_id", "slot"],
+      "properties": {
+        "type": { "const": "everloop:get-state" },
+        "schema_version": { "const": 1 },
+        "event_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+        "slot": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }
+      }
+    }
+  ]
+}

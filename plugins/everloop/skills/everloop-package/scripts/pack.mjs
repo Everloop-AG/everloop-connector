@@ -18,6 +18,9 @@ import { scanPackage, formatReport } from "./rules-engine.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RULES_PATH = path.join(__dirname, "..", "everloop-rules.json");
 const CONNECTOR_PATH = path.join(__dirname, "..", "everloop-connector.js");
+const CONTRACT_DIR = path.join(__dirname, "..", "contract");
+// LC_ALL=C filename order; hashed with LF bytes, no trailing separator.
+const CONTRACT_FILES = ["connector.d.ts", "http.d.ts", "message_protocol.schema.json", "messages.d.ts"];
 const SKIP_DIRS = new Set(["node_modules", ".git", ".claude"]);
 const SKIP_EXT = new Set([".zip"]);
 const TEXT_EXT = new Set([".html", ".htm", ".css", ".js", ".mjs", ".jsx", ".ts", ".tsx"]);
@@ -124,6 +127,24 @@ function bumpPatch(v) {
   return `${m[1]}.${m[2]}.${+m[3] + 1}`;
 }
 
+// Recompute the frozen contract hash from the vendored contract/ and verify it against
+// the stamped contractHash.txt. Returns the verified hash (stamped into the manifest).
+function contractHash() {
+  const stampPath = path.join(CONTRACT_DIR, "contractHash.txt");
+  if (!fs.existsSync(stampPath)) die("contract/contractHash.txt is missing — re-vendor the contract.");
+  const bufs = [];
+  for (const name of CONTRACT_FILES) {
+    const p = path.join(CONTRACT_DIR, name);
+    if (!fs.existsSync(p)) die(`contract/${name} is missing — re-vendor the contract.`);
+    bufs.push(Buffer.from(fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n"), "utf8"));
+  }
+  const actual = crypto.createHash("sha256").update(Buffer.concat(bufs)).digest("hex");
+  const expected = fs.readFileSync(stampPath, "utf8").trim();
+  if (actual !== expected)
+    die(`Contract hash mismatch (expected ${expected}, got ${actual}) — re-vendor the contract.`);
+  return actual;
+}
+
 // ---- main -----------------------------------------------------------------
 function main() {
   const appDir = process.argv[2];
@@ -192,6 +213,7 @@ function main() {
     (/\bv(\d+\.\d+\.\d+)\b/.exec(connectorSrc.slice(0, 400)) || [])[1] ||
     "unknown";
   manifest.rulesHash = rulesHash;
+  manifest.contractHash = contractHash(); // verified against vendored contractHash.txt
   manifest.connector = { version: connectorVersion };
   manifest.schemaVersion = rulesDoc.schemaVersion;
 
@@ -238,7 +260,9 @@ function main() {
   console.log(`  activities : ${(manifest.activities || []).length}`);
   console.log(`  achievements: ${(manifest.achievements || []).length}`);
   console.log(`  files : ${entries.length}   size: ${kb} KB`);
-  console.log(`  connector v${connectorVersion} · rulesHash ${rulesHash.slice(0, 12)}…`);
+  console.log(
+    `  connector v${connectorVersion} · rulesHash ${rulesHash.slice(0, 12)}… · contractHash ${manifest.contractHash.slice(0, 12)}…`
+  );
   console.log(`\nHand ${zipName} to the EverLoop upload screen.`);
 }
 

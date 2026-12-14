@@ -16,11 +16,17 @@ plugins/everloop/
     ├── SKILL.md                             # ← canonical (hand-written)
     ├── scripts/{check,pack}.mjs             # ← canonical
     ├── everloop-connector.js                # ← generated (minified) by `npm run build`
-    ├── everloop-connector.d.ts              # ← generated
+    ├── everloop-connector.d.ts              # ← generated (== contract/connector.d.ts)
     ├── everloop-rules.json                  # ← generated
+    ├── contract/                            # ← generated (frozen contract + contractHash.txt)
     └── scripts/rules-engine.mjs             # ← generated
-connector/  shared/  sample-app/  scripts/   # SDK sources + build tooling
+connector/  shared/  contract/  sample-app/  scripts/   # SDK sources + frozen contract + build tooling
 ```
+
+The **data-layer surface** the connector implements is frozen in `contract/connector.d.ts` (`EverLoopConnector`:
+`getContext`/`getWallet`/`getInventory`/`getState` + `setState`/`earn`/`purchase`/`logEvent` + `onReady`/`isReady`/`isPreview`).
+The package decides game rules and coin amounts; EverLoop stores and guards. `contract/contractHash.txt` is sha256 over
+the four contract files; `check`/`pack` verify the vendored copy against it and fail loudly on drift (same as `rulesHash`).
 
 ## For the Edu team — install once
 

@@ -1,62 +1,72 @@
 /*!
- * everloop-connector.js — the app's ONLY way to talk to EverLoop.
- * v1.0.0 · schema v1 · zero dependencies · framework-agnostic.
+ * everloop-connector.js — the package's ONLY way to talk to EverLoop.
+ * v2.0.0 · schema v1 · zero dependencies · framework-agnostic.
  *
- * HOW IT WORKS (see docs/everloop-plug-and-play-plan.md §6, §11):
- *   The app runs inside a sandboxed, null-origin iframe on play.<everloop-domain>.
+ * MODEL (LOCKED — see contract/connector.d.ts + 00-ARCHITECTURE-LOCK.md):
+ *   The PACKAGE decides game rules + coin AMOUNTS; EverLoop STORES + GUARDS.
+ *   There is NO EverLoop-decided score / achievement / reward amount. `earn` supplies
+ *   the amount; EverLoop applies kill-switch -> daily cap -> idempotency -> tag ->
+ *   wallet/ledger and returns the authoritative confirmation.
+ *
+ * HOW IT WORKS (transport reused verbatim from v1):
+ *   The package runs inside a sandboxed, null-origin iframe on play.<everloop-domain>.
  *   It has NO network (CSP connect-src 'none'), NO cookies, NO storage. Its one and
- *   only channel to the outside world is a single MessagePort that the EverLoop host
- *   page transfers in once at startup. This library owns that port. The app never
- *   sees it and never talks to the port directly.
+ *   only channel is a single MessagePort that the EverLoop host page transfers in once
+ *   at startup (everloop:init). This library owns that port; the package never sees it.
  *
- *   The app only ever:
- *     1. CALLS events ....... EverLoop.started(id), .scored(id, s, max), .completed(id),
- *                             .achievement(id, tier?), .reward(id), .progress(id, {saveSlot})
- *        Each returns a Promise that resolves with EverLoop's authoritative confirmation.
- *     2. READS state ........ EverLoop.progress.get(id) / .all(), EverLoop.achievements.list(),
- *                             EverLoop.student.displayName
- *     3. SUBSCRIBES ......... EverLoop.onUpdate(state => ...)  — fires on every confirmation.
+ *   The package only ever talks to window.EverLoop (EverLoopConnector):
+ *     reads  : getContext(), getWallet(subject), getInventory(subject), getState(slot)
+ *     writes : setState(slot, blob), earn({subject,amount,source,event_id}),
+ *              purchase({subject,item_key,price,event_id}), logEvent({type,...,event_id})
+ *     status : onReady(cb), isReady(), isPreview()
  *
- *   The app renders ONLY from reads/onUpdate/confirmations — never from its own guess.
- *   EverLoop decides scores (for server-marked quizzes), achievements and reward amounts.
- *   EverLoop.reward() only *requests* a payout; the amount always comes back from the server.
+ *   Each call mints a crypto.randomUUID() event_id (the correlation id and, for writes,
+ *   the server idempotency key), posts the matching everloop:<type> message over the
+ *   port, and resolves on the everloop:confirm echoing that event_id. The host NEVER
+ *   synthesises a verdict — it relays the server's decision. `status:"rejected"` rejects
+ *   the promise; `status:"pending"` is surfaced (offline retry) and the promise waits.
  *
- * PREVIEW MODE: opened outside EverLoop (not in an iframe), or with ?everloop_preview=
- * new|halfway|finished, the connector loads sample data and logs events to the console,
- * so the Edu team can build and test every state locally. Nothing is ever paid in preview.
+ * HANDSHAKE: everloop:init (+ transferred port) -> everloop:ready -> everloop:context
+ *   (initial context + wallet snapshot) -> then request/confirm pairs keyed by event_id.
+ *
+ * PREVIEW MODE: opened outside EverLoop (no host within ~1.5s) or with ?everloop_preview=,
+ *   the connector simulates confirms locally so the Edu team can build/test every state.
+ *   Nothing is ever paid. earn mirrors the coins-OFF pilot (credited:0, suppressed:true);
+ *   purchase debits a fake in-memory balance; set/get-state round-trips in memory; reads
+ *   are served from window.EVERLOOP_PREVIEW.
  */
 (function (global) {
   "use strict";
 
   var SCHEMA_VERSION = 1;
-  var LIB_VERSION = "1.0.0";
+  var LIB_VERSION = "2.0.0";
   var CONFIRM_TIMEOUT_MS = 30000; // reject a pending call if no confirmation ever arrives
   var HANDSHAKE_WAIT_MS = 1500; // if no host init arrives this fast, assume preview
 
   // ---- internal state -------------------------------------------------------
   var port = null; // the one MessagePort to the EverLoop host (null until handshake)
   var hostOrigin = null; // origin that sent the init (trusted thereafter)
-  var ready = false; // true once we've received `resume`
+  var ready = false; // true once we've received everloop:context
   var preview = false;
   var pending = {}; // event_id -> { resolve, reject, timer }
-  var queued = []; // event messages made before `ready` (flushed after resume)
+  var queued = []; // messages made before ready (flushed after context)
   var readyCbs = [];
-  var updateCbs = [];
 
-  // authoritative snapshot, replaced/patched only by the host (resume + confirms)
-  var snapshot = {
-    student: { displayName: "" },
-    activities: {}, // id -> { status, score, maxScore, bestScore, attempts, progressPct, saveSlot, firstCompletedAt, lastPlayedAt }
-    achievements: {}, // id -> { earnedAt, tier }
-    bucksEarnedHere: 0,
-  };
+  // authoritative snapshot, populated by the host on everloop:context.
+  var ctx = null; // Context
+  var walletSnap = null; // Wallet (for the bound subject)
+
+  // preview-only fake stores (never used when a real host is attached)
+  var previewInventory = {}; // subject -> InventoryItem[]
+  var previewState = {}; // slot -> blob
+  var previewWallet = null; // Wallet
 
   // ---- helpers --------------------------------------------------------------
   function uuid() {
     if (global.crypto && typeof global.crypto.randomUUID === "function") {
       return global.crypto.randomUUID();
     }
-    // RFC4122-ish fallback (preview / very old engines only)
+    // RFC4122-ish fallback (preview / very old engines only). Matches ^[A-Za-z0-9_-]{8,64}$.
     return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
       var r = (Math.random() * 16) | 0;
       return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
@@ -64,19 +74,7 @@
   }
 
   function clone(o) {
-    return JSON.parse(JSON.stringify(o));
-  }
-
-  function emitUpdate() {
-    var snap = clone(snapshot);
-    for (var i = 0; i < updateCbs.length; i++) {
-      try {
-        updateCbs[i](snap);
-      } catch (e) {
-        /* a buggy app callback must never break the connector */
-        console.error("[EverLoop] onUpdate callback threw:", e);
-      }
-    }
+    return o == null ? o : JSON.parse(JSON.stringify(o));
   }
 
   function markReady() {
@@ -89,36 +87,10 @@
         console.error("[EverLoop] onReady callback threw:", e);
       }
     }
-    // flush anything the app fired before we were connected
+    // flush anything the package requested before the context arrived
     var q = queued;
     queued = [];
     for (var j = 0; j < q.length; j++) sendNow(q[j]);
-  }
-
-  // apply a host confirmation to the local snapshot
-  function applyConfirm(c) {
-    if (c.record && c.record.activity_id) {
-      var id = c.record.activity_id;
-      snapshot.activities[id] = Object.assign(
-        snapshot.activities[id] || {},
-        c.record,
-      );
-    }
-    if (c.achievements_earned && c.achievements_earned.length) {
-      for (var i = 0; i < c.achievements_earned.length; i++) {
-        var a = c.achievements_earned[i];
-        snapshot.achievements[a.achievement_id] = {
-          earnedAt: a.earned_at || new Date().toISOString(),
-          tier: a.tier || null,
-          title: a.title || null,
-        };
-      }
-    }
-    if (typeof c.wallet_earned_here === "number") {
-      snapshot.bucksEarnedHere = c.wallet_earned_here;
-    } else if (typeof c.bucks_paid === "number" && c.bucks_paid > 0) {
-      snapshot.bucksEarnedHere += c.bucks_paid;
-    }
   }
 
   // ---- messaging ------------------------------------------------------------
@@ -136,16 +108,12 @@
     }
   }
 
-  // build an event, register its promise, send or queue it
-  function emitEvent(type, activityId, extra) {
-    var eventId = uuid();
-    var msg = {
-      type: "everloop:" + type,
-      schema_version: SCHEMA_VERSION,
-      event_id: eventId,
-      activity_id: activityId || null,
-    };
-    if (extra) for (var k in extra) if (extra.hasOwnProperty(k)) msg[k] = extra[k];
+  // Build a request message, register its promise keyed by event_id, send or queue it.
+  // `fields` carries the per-type payload (contract messages.d.ts). Returns the promise
+  // that resolves with the confirm payload (or rejects on status:"rejected").
+  function request(type, eventId, fields) {
+    var msg = { type: "everloop:" + type, schema_version: SCHEMA_VERSION, event_id: eventId };
+    if (fields) for (var k in fields) if (fields.hasOwnProperty(k)) msg[k] = fields[k];
 
     var promise = new Promise(function (resolve, reject) {
       pending[eventId] = {
@@ -166,42 +134,47 @@
     return promise;
   }
 
-  // the host replies to every event with everloop:confirm (and sends resume once)
+  // The host replies to every request with everloop:confirm keyed by event_id.
   function onPortMessage(ev) {
     var m = ev.data || {};
-    if (m.type === "everloop:resume") {
-      if (m.state) {
-        if (m.state.student) snapshot.student = m.state.student;
-        if (m.state.activities) snapshot.activities = m.state.activities;
-        if (m.state.achievements) snapshot.achievements = m.state.achievements;
-        if (typeof m.state.bucksEarnedHere === "number")
-          snapshot.bucksEarnedHere = m.state.bucksEarnedHere;
-      }
+    if (m.type === "everloop:context") {
+      ctx = m.context || null;
+      walletSnap = m.wallet || null;
       markReady();
-      emitUpdate();
       return;
     }
     if (m.type === "everloop:confirm") {
-      applyConfirm(m);
-      emitUpdate();
       var p = pending[m.event_id];
-      if (!p) return; // confirm for an event we don't track (or already settled)
-      if (m.status === "pending") return; // interim; wait for the terminal confirm
+      if (!p) return; // confirm for a request we don't track (or already settled)
+      if (m.status === "pending") return; // interim — keep waiting for the terminal confirm
       clearTimeout(p.timer);
       delete pending[m.event_id];
-      if (m.status === "rejected")
-        p.reject(new Error(m.reject_reason || "EverLoop rejected the event"));
-      else p.resolve(m); // accepted
+      if (m.status === "rejected") {
+        var err = new Error(m.reject_reason || "EverLoop rejected the request");
+        err.status = "rejected";
+        err.reject_reason = m.reject_reason;
+        p.reject(err);
+      } else {
+        // accepted — refresh the cached wallet when the payload carries balances
+        var payload = m.payload;
+        if (payload && typeof payload === "object") {
+          if (typeof payload.balance === "number" && walletSnap) {
+            walletSnap.balance = payload.balance;
+            if (typeof payload.lifetime_earned === "number")
+              walletSnap.lifetime_earned = payload.lifetime_earned;
+          }
+        }
+        p.resolve(payload);
+      }
       return;
     }
     // unknown message type over the port: ignore (forward-compat)
   }
 
   // ---- handshake ------------------------------------------------------------
-  // The host posts ONE message carrying the transferred MessagePort. We accept the
-  // first such message, trust its origin thereafter, and stop listening on window —
-  // so nothing the app (or any other frame) posts to window can ever be mistaken
-  // for the host.
+  // The host posts ONE everloop:init carrying the transferred MessagePort. We accept the
+  // first such message, trust its origin thereafter, and stop listening on window — so
+  // nothing the package (or any other frame) posts to window can be mistaken for the host.
   function onWindowInit(ev) {
     if (!ev.ports || !ev.ports.length) return;
     var m = ev.data || {};
@@ -210,7 +183,7 @@
     hostOrigin = ev.origin;
     port = ev.ports[0];
     port.onmessage = onPortMessage;
-    // tell the host we're alive; it replies with `resume`
+    // tell the host we're alive; it replies with everloop:context
     port.postMessage({ type: "everloop:ready", schema_version: SCHEMA_VERSION });
   }
 
@@ -222,149 +195,157 @@
   function detectPreset() {
     try {
       var q = (global.location && global.location.search) || "";
-      var m = /[?&]everloop_preview=(new|halfway|finished)/.exec(q);
-      if (m) return m[1];
+      var m = /[?&]everloop_preview=([^&]*)/.exec(q);
+      if (m) return decodeURIComponent(m[1]);
     } catch (e) {}
-    return "new";
+    return "default";
   }
 
   // ---- preview mode ---------------------------------------------------------
   function enterPreview(preset) {
     if (ready) return;
     preview = true;
-    snapshot.student.displayName = "Preview Student";
-    // The Edu dev may seed richer state via window.EVERLOOP_PREVIEW before load.
-    var seed = global.EVERLOOP_PREVIEW;
-    if (seed) {
-      if (seed.activities) snapshot.activities = seed.activities;
-      if (seed.achievements) snapshot.achievements = seed.achievements;
-      if (seed.student) snapshot.student = seed.student;
-    }
+    var seed = global.EVERLOOP_PREVIEW || {};
+    var subject = (seed.context && seed.context.subject) || (seed.wallet && seed.wallet.subject) || "demo";
+    ctx = seed.context || {
+      studentName: "Preview Student",
+      level: "P3",
+      picture: null,
+      subject: subject,
+      academicYear: "AY2026",
+      currentLessonWeek: 1,
+    };
+    walletSnap = seed.wallet || { subject: subject, balance: 100, lifetime_earned: 100 };
+    previewWallet = clone(walletSnap);
     console.info(
-      "%c[EverLoop] PREVIEW MODE (" +
-        preset +
-        ") — events are logged, nothing is saved or paid.",
-      "color:#b36b00;font-weight:bold",
+      "%c[EverLoop] PREVIEW MODE (" + preset + ") — confirms are simulated locally, nothing is saved or paid.",
+      "color:#b36b00;font-weight:bold"
     );
     markReady();
-    emitUpdate();
   }
 
-  // fabricate a plausible confirmation so the app's promises resolve locally
+  // Fabricate the NEW confirms so the package's promises resolve locally (contract shapes).
   function simulate(msg) {
     var type = msg.type.replace("everloop:", "");
     console.info("[EverLoop:preview] →", type, msg);
-    var id = msg.activity_id;
-    var rec = (id && snapshot.activities[id]) || { activity_id: id };
-    if (type === "started") rec.status = "in_progress";
-    if (type === "scored") {
-      rec.status = "in_progress";
-      rec.score = msg.score;
-      rec.maxScore = msg.max_score;
-      rec.bestScore = Math.max(rec.bestScore || 0, msg.score || 0);
+    var payload;
+
+    if (type === "get-context") {
+      payload = clone(ctx);
+    } else if (type === "get-wallet") {
+      payload = clone(previewWallet) || { subject: msg.subject, balance: 0, lifetime_earned: 0 };
+    } else if (type === "get-inventory") {
+      payload = clone(previewInventory[msg.subject]) || [];
+    } else if (type === "get-state") {
+      payload = previewState.hasOwnProperty(msg.slot) ? clone(previewState[msg.slot]) : null;
+    } else if (type === "set-state") {
+      previewState[msg.slot] = clone(msg.blob); // echo-back round-trip
+      payload = { status: "accepted", slot: msg.slot };
+    } else if (type === "earn") {
+      // mirrors coins-OFF pilot: event recorded, 0 paid, suppressed.
+      payload = {
+        status: "accepted",
+        subject: msg.subject,
+        credited: 0,
+        suppressed: true,
+        balance: previewWallet ? previewWallet.balance : 0,
+        lifetime_earned: previewWallet ? previewWallet.lifetime_earned : 0,
+      };
+    } else if (type === "purchase") {
+      var bal = previewWallet ? previewWallet.balance : 0;
+      if (msg.price > bal) {
+        payload = {
+          status: "rejected",
+          subject: msg.subject,
+          item_key: msg.item_key,
+          balance: bal,
+          reject_reason: "insufficient_funds",
+        };
+      } else {
+        previewWallet.balance = bal - msg.price; // debit the fake in-memory balance
+        var inv = previewInventory[msg.subject] || (previewInventory[msg.subject] = []);
+        inv.push({ item_key: msg.item_key, price: msg.price, acquired_at: new Date().toISOString() });
+        payload = {
+          status: "accepted",
+          subject: msg.subject,
+          item_key: msg.item_key,
+          balance: previewWallet.balance,
+        };
+      }
+    } else if (type === "log-event") {
+      payload = { status: "accepted" };
+    } else {
+      payload = { status: "accepted" };
     }
-    if (type === "completed") {
-      rec.status = "completed";
-      if (msg.score != null) rec.score = msg.score;
-    }
-    if (type === "progress" && msg.save_slot != null) rec.saveSlot = msg.save_slot;
-    if (id) snapshot.activities[id] = rec;
 
     var confirm = {
       type: "everloop:confirm",
+      schema_version: SCHEMA_VERSION,
       event_id: msg.event_id,
-      status: "accepted",
-      record: id ? Object.assign({ activity_id: id }, rec) : {},
-      achievements_earned:
-        type === "achievement"
-          ? [{ achievement_id: msg.achievement_id, tier: msg.tier || null }]
-          : [],
-      bucks_paid: type === "reward" || type === "completed" ? 5 : 0,
+      status: (payload && payload.status) || "accepted",
+      payload: payload,
     };
+    if (payload && payload.reject_reason) confirm.reject_reason = payload.reject_reason;
     // resolve asynchronously, like the real round-trip
     setTimeout(function () {
       onPortMessage({ data: confirm });
     }, 0);
   }
 
-  // ---- public API -----------------------------------------------------------
-  // `progress` is BOTH an event method and a read namespace (spec fidelity):
-  //   EverLoop.progress(id, {saveSlot})  -> sends a checkpoint event
-  //   EverLoop.progress.get(id) / .all() -> read restored progress
-  function progress(activityId, opts) {
-    opts = opts || {};
-    var extra = {};
-    if (opts.saveSlot !== undefined) extra.save_slot = opts.saveSlot;
-    if (opts.progressPct !== undefined) extra.progress_pct = opts.progressPct;
-    return emitEvent("progress", activityId, extra);
-  }
-  progress.get = function (id) {
-    return snapshot.activities[id] ? clone(snapshot.activities[id]) : null;
-  };
-  progress.all = function () {
-    return clone(snapshot.activities);
-  };
-
+  // ---- public API (EverLoopConnector, contract/connector.d.ts) --------------
   var EverLoop = {
     version: LIB_VERSION,
     schemaVersion: SCHEMA_VERSION,
 
-    // --- events (each returns Promise<Confirm>) ---
-    started: function (activityId) {
-      return emitEvent("started", activityId);
+    // --- context + reads ---
+    // getContext/getWallet are served from the everloop:context snapshot delivered at
+    // handshake (the contract binds one package = one subject). Fall back to a live
+    // request only if the snapshot isn't populated yet (should not happen after onReady).
+    getContext: function () {
+      if (ctx) return Promise.resolve(clone(ctx));
+      return request("get-context", uuid(), null);
     },
-    progress: progress,
-    scored: function (activityId, score, maxScore) {
-      return emitEvent("scored", activityId, {
-        score: score,
-        max_score: maxScore,
-      });
+    getWallet: function (subject) {
+      if (walletSnap && (subject == null || walletSnap.subject === subject))
+        return Promise.resolve(clone(walletSnap));
+      return request("get-wallet", uuid(), { subject: subject });
     },
-    completed: function (activityId, opts) {
-      opts = opts || {};
-      var extra = {};
-      if (opts.score !== undefined) extra.score = opts.score;
-      if (opts.maxScore !== undefined) extra.max_score = opts.maxScore;
-      return emitEvent("completed", activityId, extra);
+    getInventory: function (subject) {
+      return request("get-inventory", uuid(), { subject: subject });
     },
-    achievement: function (achievementId, tier) {
-      return emitEvent("achievement", null, {
-        achievement_id: achievementId,
-        tier: tier || null,
-      });
-    },
-    // only *requests* a payout; the amount is decided by EverLoop and returned in the confirm
-    reward: function (activityId) {
-      return emitEvent("reward", activityId);
+    getState: function (slot) {
+      return request("get-state", uuid(), { slot: slot });
     },
 
-    // --- reads (the app renders ONLY from these) ---
-    achievements: {
-      list: function () {
-        return clone(snapshot.achievements);
-      },
+    // --- writes (requests; EverLoop decides/guards the outcome) ---
+    setState: function (slot, blob) {
+      return request("set-state", uuid(), { slot: slot, blob: blob });
     },
-    get student() {
-      return { displayName: snapshot.student.displayName };
+    earn: function (input) {
+      input = input || {};
+      return request("earn", input.event_id || uuid(), {
+        subject: input.subject,
+        amount: input.amount,
+        source: input.source,
+      });
     },
-    get bucksEarnedHere() {
-      return snapshot.bucksEarnedHere;
+    purchase: function (input) {
+      input = input || {};
+      return request("purchase", input.event_id || uuid(), {
+        subject: input.subject,
+        item_key: input.item_key,
+        price: input.price,
+      });
+    },
+    logEvent: function (input) {
+      input = input || {};
+      var fields = { event_type: input.type };
+      if (input.subject !== undefined) fields.subject = input.subject;
+      if (input.data !== undefined) fields.data = input.data;
+      return request("log-event", input.event_id || uuid(), fields);
     },
 
-    // --- subscriptions / status ---
-    onUpdate: function (cb) {
-      if (typeof cb !== "function") return function () {};
-      updateCbs.push(cb);
-      if (ready) {
-        try {
-          cb(clone(snapshot));
-        } catch (e) {}
-      }
-      return function off() {
-        var i = updateCbs.indexOf(cb);
-        if (i >= 0) updateCbs.splice(i, 1);
-      };
-    },
+    // --- lifecycle ---
     onReady: function (cb) {
       if (typeof cb !== "function") return;
       if (ready) cb();

@@ -1,6 +1,6 @@
 {
   "name": "everloop-connector",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "EverLoop Plug-and-Play SDK + Claude Code marketplace: the connector, shared house-rules, and the everloop-package skill.",
   "type": "module",
