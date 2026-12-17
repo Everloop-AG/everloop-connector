@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EverLoop Local Host Harness</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; color: #222; background: #eef1f6; }
+      header { background: #184783; color: #fff; padding: .8rem 1rem; }
+      header h1 { font-size: 1.05rem; margin: 0; }
+      header p { margin: .2rem 0 0; font-size: .8rem; opacity: .85; }
+      main { display: flex; gap: 1rem; padding: 1rem; align-items: flex-start; flex-wrap: wrap; }
+      .col { flex: 1 1 360px; min-width: 320px; }
+      .card { background: #fff; border-radius: 10px; padding: .85rem 1rem; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 1rem; }
+      h2 { font-size: .9rem; color: #184783; margin: 0 0 .5rem; }
+      label { display: block; font-size: .78rem; color: #555; margin: .4rem 0 .15rem; }
+      input { font: inherit; width: 100%; box-sizing: border-box; padding: .4rem .5rem; border: 1px solid #ccc; border-radius: 6px; }
+      button { font: inherit; padding: .45rem .8rem; cursor: pointer; border: 1px solid #ccc; border-radius: 8px; background: #fff; }
+      button:hover { border-color: #184783; }
+      button.primary { background: #f1592a; color: #fff; border-color: #f1592a; }
+      .bad-btns button { border-color: #c0392b; color: #c0392b; margin: .2rem .3rem .2rem 0; }
+      iframe { width: 100%; height: 620px; border: 2px solid #184783; border-radius: 10px; background: #fff; }
+      #hostlog { background: #111; color: #d7e3ff; border-radius: 8px; padding: .6rem .75rem; white-space: pre-wrap;
+                 font: .76rem/1.45 ui-monospace, monospace; max-height: 420px; overflow: auto; }
+      .in { color: #9bd1ff; } .out { color: #7CFC9B; } .err { color: #ff9b9b; } .sys { color: #ffd479; }
+      code { background: #f0f0f0; padding: .05rem .3rem; border-radius: 4px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>EverLoop Local Host Harness</h1>
+      <p>Plays the privileged host: handshake + relay the iframe's port messages to
+         <code>POST /launches/:id/events</code>. No AWS/CloudFront — the package is loaded from local disk.</p>
+    </header>
+
+    <main>
+      <div class="col">
+        <div class="card">
+          <h2>1 · Connect to a launch</h2>
+          <p style="font-size:.78rem;color:#555;margin:.1rem 0 .4rem">
+            Run <code>npm run dev:launch &lt;student_id&gt; &lt;subject&gt; event-harness</code> in the backend,
+            then paste the printed values here.</p>
+          <label>Backend API base</label>
+          <input id="base" value="http://localhost:5000/api/v1" />
+          <label>launch_id</label>
+          <input id="launch" placeholder="652f…" />
+          <label>sessionPass (X-Session-Pass)</label>
+          <input id="pass" placeholder="base64url.sig" />
+          <div style="margin-top:.6rem"><button class="primary" id="connect">Connect &amp; load package</button></div>
+        </div>
+
+        <div class="card">
+          <h2>2 · Validation probes (bypass the iframe)</h2>
+          <p style="font-size:.78rem;color:#555;margin:.1rem 0 .4rem">
+            POST deliberately-malformed bodies straight to the events endpoint to prove the Ajv gate
+            rejects them with <code>schema_validation_failed</code> (watch the backend log).</p>
+          <div class="bad-btns">
+            <button data-bad="extra">extra field (additionalProperties)</button>
+            <button data-bad="shortid">bad event_id pattern</button>
+            <button data-bad="badtype">wrong amount type</button>
+            <button data-bad="unknown">unknown message type</button>
+            <button data-bad="pollution">prototype-pollution key</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="card">
+          <h2>Package (sandboxed iframe)</h2>
+          <iframe id="frame" sandbox="allow-scripts" title="event-harness"></iframe>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="card">
+          <h2>Host relay log</h2>
+          <div id="hostlog">idle — paste launch_id + sessionPass and press Connect.</div>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      var PKG_URL = "../event-harness/index.html"; // loaded from local disk (cross-origin iframe in prod)
+      var port = null;
+      var cfg = { base: "", launch: "", pass: "", subject: "demo" };
+
+      function hlog(line, cls) {
+        var el = document.getElementById("hostlog");
+        var t = cls ? ('<span class="' + cls + '">' + line + "</span>") : line;
+        el.innerHTML = t + "\n" + el.innerHTML;
+      }
+      function uuid() {
+        return (crypto.randomUUID && crypto.randomUUID()) ||
+          "xxxxxxxxxxxxxxxx".replace(/x/g, function () { return ((Math.random() * 16) | 0).toString(16); });
+      }
+
+      // POST one event body to the backend and return the parsed ConfirmMessage (or an error marker).
+      async function postEvent(body) {
+        var res = await fetch(cfg.base.replace(/\/+$/, "") + "/launches/" + encodeURIComponent(cfg.launch) + "/events", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Session-Pass": cfg.pass },
+          body: typeof body === "string" ? body : JSON.stringify(body),
+        });
+        var json = null;
+        try { json = await res.json(); } catch (e) {}
+        return { httpStatus: res.status, confirm: json };
+      }
+
+      // Relay a request message coming from the package over the port.
+      async function relay(msg) {
+        hlog("→ relay " + msg.type + " (event_id " + String(msg.event_id).slice(0, 8) + "…)", "in");
+        try {
+          var r = await postEvent(msg);
+          var c = r.confirm || {};
+          var tag = (c.status === "rejected" ? "err" : "out");
+          hlog("← HTTP " + r.httpStatus + " · confirm " + (c.status || "?") +
+               (c.reject_reason ? " (" + c.reject_reason + ")" : ""), tag);
+          // Forward the server's decision back to the package, untouched.
+          if (port && c && c.type === "everloop:confirm") port.postMessage(c);
+          else if (port) port.postMessage({ type: "everloop:confirm", schema_version: 1, event_id: msg.event_id,
+                                            status: "rejected", reject_reason: "host_relay_error" });
+        } catch (e) {
+          hlog("← relay failed: " + e.message, "err");
+          if (port) port.postMessage({ type: "everloop:confirm", schema_version: 1, event_id: msg.event_id,
+                                       status: "rejected", reject_reason: "host_unreachable" });
+        }
+      }
+
+      function onPortMessage(ev) {
+        var m = ev.data || {};
+        if (m.type === "everloop:ready") {
+          hlog("package is ready — sending everloop:context", "sys");
+          sendContext();
+          return;
+        }
+        // Everything else is a request message from the package → relay it.
+        if (m.type && m.type.indexOf("everloop:") === 0) relay(m);
+      }
+
+      // Build everloop:context by asking the backend for context + wallet first
+      // (these two reads also show up in the backend log).
+      async function sendContext() {
+        try {
+          var ctxRes = await postEvent({ type: "everloop:get-context", schema_version: 1, event_id: uuid() });
+          var context = (ctxRes.confirm && ctxRes.confirm.payload) || null;
+          cfg.subject = (context && context.subject) || cfg.subject;
+          hlog("← context: subject=" + cfg.subject + " student=" + (context && context.studentName || "—"), "out");
+
+          var walRes = await postEvent({ type: "everloop:get-wallet", schema_version: 1, event_id: uuid(), subject: cfg.subject });
+          var wallet = (walRes.confirm && walRes.confirm.payload) || { subject: cfg.subject, balance: 0, lifetime_earned: 0 };
+          hlog("← wallet: balance=" + wallet.balance, "out");
+
+          port.postMessage({ type: "everloop:context", schema_version: 1, context: context, wallet: wallet });
+        } catch (e) {
+          hlog("context bootstrap failed: " + e.message + " (check base URL / launch / pass)", "err");
+        }
+      }
+
+      function connect() {
+        cfg.base = document.getElementById("base").value.trim();
+        cfg.launch = document.getElementById("launch").value.trim();
+        cfg.pass = document.getElementById("pass").value.trim();
+        if (!cfg.base || !cfg.launch || !cfg.pass) { hlog("fill in base, launch_id and sessionPass first.", "err"); return; }
+
+        var frame = document.getElementById("frame");
+        hlog("loading package iframe…", "sys");
+        frame.onload = function () {
+          var channel = new MessageChannel();
+          port = channel.port1;
+          port.onmessage = onPortMessage;
+          // sandbox="allow-scripts" (no allow-same-origin) gives the frame an OPAQUE
+          // origin, so the init must target "*" or the browser drops it (and the port).
+          // The port itself is the private capability — the init carries no secret.
+          frame.contentWindow.postMessage({ type: "everloop:init", schema_version: 1 }, "*", [channel.port2]);
+          hlog("posted everloop:init (+ MessagePort) to the package", "sys");
+        };
+        frame.src = PKG_URL + "?t=" + Date.now(); // cache-bust so re-connect reloads
+      }
+      document.getElementById("connect").onclick = connect;
+
+      // --- malformed-body probes (prove the backend's Ajv gate) ----------------
+      var BAD = {
+        extra: function () { return { type: "everloop:earn", schema_version: 1, event_id: uuid(),
+                                      subject: "demo", amount: 10, source: "x", rogue: "nope" }; },
+        shortid: function () { return { type: "everloop:get-context", schema_version: 1, event_id: "short" }; },
+        badtype: function () { return { type: "everloop:earn", schema_version: 1, event_id: uuid(),
+                                        subject: "demo", amount: "ten", source: "x" }; },
+        unknown: function () { return { type: "everloop:hack", schema_version: 1, event_id: uuid() }; },
+        // raw JSON so an OWN "constructor" key survives into req.body (pollution guard).
+        pollution: function () { return '{"type":"everloop:get-context","schema_version":1,"event_id":"' + uuid() + '","constructor":{"x":1}}'; },
+      };
+      Array.prototype.forEach.call(document.querySelectorAll("button[data-bad]"), function (btn) {
+        btn.onclick = async function () {
+          cfg.base = document.getElementById("base").value.trim();
+          cfg.launch = document.getElementById("launch").value.trim();
+          cfg.pass = document.getElementById("pass").value.trim();
+          if (!cfg.launch || !cfg.pass) { hlog("connect first (need launch_id + pass).", "err"); return; }
+          var kind = btn.getAttribute("data-bad");
+          hlog("→ probe [" + kind + "]", "in");
+          var r = await postEvent(BAD[kind]());
+          var c = r.confirm || {};
+          hlog("← HTTP " + r.httpStatus + " · " + (c.status || "?") +
+               (c.reject_reason ? " (" + c.reject_reason + ")" : ""), c.status === "rejected" ? "out" : "err");
+        };
+      });
+    </script>
+  </body>
+</html>

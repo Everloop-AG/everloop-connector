@@ -1,6 +1,6 @@
 {
   "packageId": "sample-shop",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "title": "Sample Shop",
   "level": "demo",
   "entry": "index.html",

@@ -1,0 +1,16 @@
+{
+  "packageId": "event-harness",
+  "version": "1.0.0",
+  "title": "EverLoop Event Harness",
+  "level": "demo",
+  "entry": "index.html",
+  "subject": "demo",
+  "activities": [],
+  "achievements": [],
+  "rulesHash": "dbd6609bb2bffc59df6bc48233d434f75916519be9484c88932dee5a9fbbcdd9",
+  "contractHash": "d3b2e8bd1bf271eb2d39cfd1331770966e6236e23f8220fed3c4396f4d752e4f",
+  "connector": {
+    "version": "2.0.0"
+  },
+  "schemaVersion": 1
+}

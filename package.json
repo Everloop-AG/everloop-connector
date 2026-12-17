@@ -9,7 +9,8 @@
     "vendor": "node scripts/vendor.mjs",
     "check": "node plugins/everloop/skills/everloop-package/scripts/check.mjs",
     "pack": "node plugins/everloop/skills/everloop-package/scripts/pack.mjs",
-    "demo": "node plugins/everloop/skills/everloop-package/scripts/check.mjs sample-app && node plugins/everloop/skills/everloop-package/scripts/pack.mjs sample-app"
+    "demo": "node plugins/everloop/skills/everloop-package/scripts/check.mjs sample-app && node plugins/everloop/skills/everloop-package/scripts/pack.mjs sample-app",
+    "pack:harness": "node plugins/everloop/skills/everloop-package/scripts/check.mjs test-harness/event-harness && node plugins/everloop/skills/everloop-package/scripts/pack.mjs test-harness/event-harness --version 1.0.0"
   },
   "devDependencies": {
     "esbuild": "^0.24.0"
