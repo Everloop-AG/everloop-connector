@@ -1,0 +1,38 @@
+/* EverLoop Event Tester — shared styles for every page. */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1f2733; background: #f3f6fb; line-height: 1.45; }
+header.top { background: #184783; color: #fff; padding: 12px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+header.top img { width: 36px; height: 36px; border-radius: 8px; }
+header.top h1 { font-size: 1.05rem; margin: 0; }
+header.top .who { margin-left: auto; font-size: .85rem; text-align: right; }
+.pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .75rem; font-weight: 600; background: #ffe9a8; color: #6b4a00; }
+.pill.live { background: #c9f4d6; color: #0b5a26; }
+nav.tabs { display: flex; gap: 4px; padding: 8px 12px 0; background: #dfe7f3; flex-wrap: wrap; }
+nav.tabs a { padding: 8px 14px; border-radius: 8px 8px 0 0; text-decoration: none; color: #184783; font-weight: 600; font-size: .9rem; background: #cbd8ec; }
+nav.tabs a.here { background: #f3f6fb; color: #1f2733; }
+main { max-width: 860px; margin: 0 auto; padding: 16px; }
+.card { background: #fff; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+.card h2 { font-size: 1rem; margin: 0 0 4px; color: #184783; }
+.card p.sub { margin: 0 0 10px; font-size: .85rem; color: #5a6675; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+label { font-size: .8rem; color: #5a6675; display: flex; flex-direction: column; gap: 2px; }
+input { font: inherit; padding: 7px 9px; border: 1px solid #c3ccd9; border-radius: 8px; width: 9.5rem; }
+input.wide { width: 16rem; }
+button { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 8px; border: 1px solid #184783; background: #fff; color: #184783; cursor: pointer; }
+button:hover { background: #e8eef8; }
+button.primary { background: #f1592a; border-color: #f1592a; color: #fff; }
+button.primary:hover { background: #d94c20; }
+button.danger { border-color: #b3261e; color: #b3261e; }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: .9rem; }
+dl.facts dt { color: #5a6675; }
+dl.facts dd { margin: 0; font-weight: 600; }
+#log { background: #10151d; color: #d7e3ff; border-radius: 10px; padding: 10px 12px; font: .78rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; min-height: 3.2rem; max-height: 16rem; overflow: auto; }
+#log .ok { color: #7cfc9b; }
+#log .bad { color: #ff9b9b; }
+#log .note { color: #ffd479; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.item { border: 1px solid #d5dce8; border-radius: 10px; padding: 10px; text-align: center; }
+.item b { display: block; }
+.item span { font-size: .8rem; color: #5a6675; display: block; margin-bottom: 6px; }
+footer { text-align: center; font-size: .75rem; color: #7b8696; padding: 8px 0 20px; }

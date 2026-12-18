@@ -9,12 +9,28 @@ import type { Context, Wallet } from "./connector";
 export const SCHEMA_VERSION = 1;
 
 // ---------- handshake ----------
-// host -> iframe (window.postMessage, targetOrigin pinned to play_origin, transfer [MessagePort]):
+// Runs once per PAGE the package loads: a multi-page package repeats it on every page, and
+// the host answers each time with a fresh MessagePort.
+//
+// iframe -> host window (parent.postMessage, "*"): "a page is here". Sent by connector
+// >= 2.1.0 as soon as it runs (repeated briefly until init arrives). It carries nothing the
+// host trusts: the host only checks that ev.source is its own iframe, then sends init.
+// Older connectors send no hello; for those the host sends init on the iframe's load event.
+export interface HelloMessage {
+  type: "everloop:hello";
+  schema_version: 1;
+  doc: string; // one id per loaded page, so a repeated hello is not taken for a new page
+  connector?: string; // connector version (informational)
+}
+// host -> iframe (window.postMessage, transfer [MessagePort]). targetOrigin MUST be "*":
+// the iframe is sandboxed without allow-same-origin, so its origin is opaque ("null") and
+// the browser silently drops a message addressed to play_origin. The init carries no
+// secret; the transferred port is the private channel.
 export interface InitMessage {
   type: "everloop:init";
   schema_version: 1;
 }
-// iframe -> host (over the port), exactly once:
+// iframe -> host (over the port), exactly once per page:
 export interface ReadyMessage {
   type: "everloop:ready";
   schema_version: 1;

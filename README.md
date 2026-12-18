@@ -14,13 +14,16 @@ plugins/everloop/
 ├── .claude-plugin/plugin.json               # plugin manifest (bump "version" to release)
 └── skills/everloop-package/                 # the skill
     ├── SKILL.md                             # ← canonical (hand-written)
-    ├── scripts/{check,pack}.mjs             # ← canonical
+    ├── scripts/{check,connect,pack}.mjs     # ← canonical (the three commands the skill runs)
+    ├── scripts/package-lib.mjs              # ← canonical (find the website, repair, zip, verify)
     ├── everloop-connector.js                # ← generated (minified) by `npm run build`
     ├── everloop-connector.d.ts              # ← generated (== contract/connector.d.ts)
     ├── everloop-rules.json                  # ← generated
     ├── contract/                            # ← generated (frozen contract + contractHash.txt)
     └── scripts/rules-engine.mjs             # ← generated
 connector/  shared/  contract/  sample-app/  scripts/   # SDK sources + frozen contract + build tooling
+tests/skill.test.mjs                                    # the skill's own tests (npm test)
+test-harness/event-harness/                             # multi-page test package: one button per event
 ```
 
 The **data-layer surface** the connector implements is frozen in `contract/connector.d.ts` (`EverLoopConnector`:
@@ -45,19 +48,38 @@ description), or run `/everloop:everloop-package`. Update later with `/plugin up
 
 ```
 npm install          # once (installs esbuild)
-npm run build        # minify connector (~7 KB) + re-inject into the skill & sample
+npm run build        # minify connector (~8 KB) + re-inject into the skill, sample and test package
+npm test             # the skill's tests: check, connect and pack against small apps (no extra installs)
 npm run demo         # check + pack the sample app end-to-end (sanity check)
+npm run pack:tester  # pack test-harness/event-harness into the zip you upload to try a deployment
 ```
 
+### What the skill guarantees
+
+`pack` is the only thing that makes a zip. It finds the folder that is the website (the app folder, `public/`,
+or a built project's `dist/` / `build/`), keeps only web files, repairs what is safe to repair **in the zip only**
+(paths starting with `/`, wrong capitals, single-file ES modules, font files, an old connector), then reads the
+finished zip back and refuses to hand over one that would not load: `index.html` at the top, every link resolving
+to a file in the zip, house rules clean. `check <zip>` gives the same verdict for a zip made any other way.
+
+Why the repairs exist: a package runs in a sandboxed frame with an opaque origin under
+`play.<domain>/packages/<id>/<version>/`. A path starting with `/` points at the top of the play domain, not at
+the package. ES modules, font files and `fetch` of the package's own files are cross-origin requests from an opaque
+origin and are blocked unless the play domain sends `Access-Control-Allow-Origin` (it does not today). All of this
+was measured in Chrome; the backend repo's `docs/plug-n-play-feature/HANDOVER-AWS-PLAY-HEADERS.md` has the table.
+
 To release a new version of the skill/connector/rules:
-1. Edit the canonical sources (`connector/`, `shared/`, or `plugins/.../SKILL.md`).
-2. `npm run build` (re-vendors the generated files).
+1. Edit the canonical sources (`connector/`, `shared/`, `plugins/.../SKILL.md` or `plugins/.../scripts/`).
+2. `npm run build` (re-vendors the generated files), then `npm test`.
+   A change in `contract/` needs `npm run contract:stamp` instead, and the five contract files copied to both CMS repos.
 3. Bump `plugins/everloop/.claude-plugin/plugin.json` `"version"`.
 4. Commit + push. Edu teams get it via `/plugin update`.
 
-**Rule parity:** the EverLoop server's upload checker (plan P1.4) vendors `shared/everloop-rules.json` +
-`shared/rules-engine.mjs` from this repo so it returns the identical verdict to the skill's `check`. `pack`
-stamps `sha256(everloop-rules.json)` into `manifest.rulesHash`; the server rejects a mismatch, so an
-out-of-date skill is bounced at upload with "run the skill again" — no silent drift.
+**What the server checks today:** the upload scan (backend `safe_unzip.service.ts`) rejects unsafe zips (size, file
+count, path tricks, symlinks) and two things that make a safe zip unplayable: `index.html` not at the top of the
+zip, and a page that loads a file through a path starting with `/`. It does **not** run the house rules yet; the
+backend only vendors `shared/everloop-rules.json` + `shared/rules-engine.mjs` for that future step, and `pack`
+already stamps `sha256(everloop-rules.json)` into `manifest.rulesHash` for it. Until then the rules are enforced by
+this skill, and the play domain's response headers are what stop a package reaching the internet.
 
 See the full design in the backend repo: `docs/everloop-plug-and-play-plan.md`.

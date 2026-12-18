@@ -12,6 +12,7 @@
  * Injected into:
  *   plugins/everloop/skills/everloop-package/   — the skill Edu teams run (ships the MINIFIED connector)
  *   sample-app/                                  — the reference app (readable connector)
+ *   test-harness/event-harness/                  — the multi-page event tester (readable connector)
  *
  * The EverLoop server vendors the same shared/ + contract/ files at its checker path. `pack`
  * stamps sha256(everloop-rules.json) into manifest.rulesHash AND the frozen contractHash into
@@ -20,6 +21,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -40,10 +42,33 @@ const copies = [
   ["shared/everloop-rules.json", `${SKILL}/everloop-rules.json`],
   ["shared/rules-engine.mjs", `${SKILL}/scripts/rules-engine.mjs`],
   ["connector/everloop-connector.js", "sample-app/everloop-connector.js"],
+  ["connector/everloop-connector.js", "test-harness/event-harness/everloop-connector.js"],
   // frozen contract -> skill (so check/pack can hash it) and sample-app (reference)
   ...CONTRACT_FILES.map((f) => [`contract/${f}`, `${SKILL}/contract/${f}`]),
   ...CONTRACT_FILES.map((f) => [`contract/${f}`, `sample-app/contract/${f}`]),
 ];
+
+// The contract stamp: sha256 over the four files in LC_ALL=C filename order (contract/README.md).
+// `--stamp` rewrites contractHash.txt after a deliberate contract change; without it a
+// mismatch stops the run, so an edited contract can never be vendored with a stale stamp.
+const contractHash = crypto
+  .createHash("sha256")
+  // LF bytes, whatever the checkout's line endings are (the same rule the skill's check uses)
+  .update(Buffer.concat(CONTRACT_FILES.slice(0, 4).map((f) => Buffer.from(fs.readFileSync(path.join(root, "contract", f), "utf8").replace(/\r\n/g, "\n"), "utf8"))))
+  .digest("hex");
+const stampPath = path.join(root, "contract/contractHash.txt");
+const stamped = fs.existsSync(stampPath) ? fs.readFileSync(stampPath, "utf8").trim() : "";
+if (stamped !== contractHash) {
+  if (!process.argv.includes("--stamp")) {
+    console.error(
+      `✗ contract/ changed but contractHash.txt was not re-stamped.\n  stamped : ${stamped}\n  actual  : ${contractHash}\n` +
+        "  If the change is intended run `npm run contract:stamp`, then copy contract/ to both CMS repos."
+    );
+    process.exit(1);
+  }
+  fs.writeFileSync(stampPath, contractHash + "\n");
+  console.log(`re-stamped contract/contractHash.txt  ${contractHash}`);
+}
 
 for (const [from, to] of copies) {
   const src = path.join(root, from);

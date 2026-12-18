@@ -6,31 +6,46 @@ so you can click buttons and watch the EverLoop backend **receive and validate**
 
 ```
 test-harness/
-├── event-harness/          # THE PACKAGE (packed into event-harness-<v>.zip)
-│   ├── index.html          #   one button per connector call + "Run all events"
+├── event-harness/              # THE PACKAGE (packed into event-harness-<v>.zip)
+│   ├── index.html              #   Home: who is playing, saved progress, "Run every event"
+│   ├── pages/earn.html         #   earn, with any amount
+│   ├── pages/shop.html         #   purchase + inventory
+│   ├── pages/save.html         #   setState / getState
+│   ├── pages/log.html          #   logEvent
+│   ├── pages/guard.html        #   requests EverLoop must refuse + the same request sent twice
+│   ├── assets/{app.css,tester.js,logo.svg}
 │   ├── everloop-connector.js
 │   └── manifest.json
 └── host/
-    └── host.html           # local host adaptor: handshake + relay to POST /launches/:id/events
+    └── host.html               # local host adaptor: handshake + relay to POST /launches/:id/events
 ```
 
-The package talks only to `window.EverLoop` (real connector, real transport). `host.html` plays the
-privileged host the FE normally plays: it does the `everloop:init → ready → context` handshake over a
-`MessagePort` and relays each request to the backend, forwarding the server's `everloop:confirm` back.
+Each tab is a separate HTML file on purpose: opening one loads a new page inside the frame, so it also
+tests that EverLoop reconnects on every page of a multi-page package. Nothing is inline (no inline
+script, style or handler), so the package also runs under a strict content security policy.
 
-## Build the zip (the skill's packer)
+The package talks only to `window.EverLoop` (real connector, real transport).
+
+## Try it on a real deployment (the usual way)
 
 ```
-node plugins/everloop/skills/everloop-package/scripts/check.mjs test-harness/event-harness
-node plugins/everloop/skills/everloop-package/scripts/pack.mjs  test-harness/event-harness --version 1.0.0
-# or, from the repo root:  npm run pack:harness
+npm run pack:tester          # writes test-harness/event-harness/event-harness-<version>.zip
 ```
 
-`check` verifies the house rules + frozen `contractHash`; `pack` stamps `rulesHash` + `contractHash`
-and writes `event-harness-<version>.zip`. Because `contractHash` matches the backend's vendored copy,
-the same zip would also pass the real upload screen once hosting is provisioned.
+Upload that zip in EverLoop Admin → Packages → Upload Package, wait for **Ready to publish**, press
+**Preview**. The package should show **CONNECTED TO EVERLOOP**, and the **EverLoop received** list under it
+should show a line for every button you press, with EverLoop's answer. Switch tabs: each one adds
+"The game opened another page and reconnected". On the Guard tab the three red buttons must come back
+**Rejected** (a malformed message, a purchase the wallet cannot cover, an oversized save).
 
-## Drive real events and watch the backend validate them (no AWS)
+Admin preview is a test mode: a pretend student, 100 pretend coins, nothing saved. To see real writes, use
+the local host below or play the published package as a student.
+
+## Drive real events against a local backend (no AWS)
+
+`host.html` plays the privileged host the FE normally plays: it does the `everloop:init → ready → context`
+handshake over a `MessagePort` on every page load and relays each request to the backend, forwarding the
+server's `everloop:confirm` back.
 
 **1. Run the backend locally** (defaults to `http://localhost:5000`):
 

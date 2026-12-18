@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EverLoop Event Tester — Shop</title>
+    <link rel="stylesheet" href="../assets/app.css" />
+    <script src="../everloop-connector.js"></script>
+  </head>
+  <body data-page="shop">
+    <header class="top">
+      <img src="../assets/logo.svg" alt="" />
+      <div>
+        <h1>EverLoop Event Tester</h1>
+        <span id="mode" class="pill">connecting…</span> <small id="connector-version"></small>
+      </div>
+      <div class="who"><b id="who-name">…</b><br /><span id="who-coins">…</span> coins</div>
+    </header>
+    <nav class="tabs">
+      <a data-tab="home" href="../index.html">Home</a>
+      <a data-tab="earn" href="./earn.html">Earn</a>
+      <a data-tab="shop" href="./shop.html">Shop</a>
+      <a data-tab="save" href="./save.html">Save</a>
+      <a data-tab="log" href="./log.html">Log</a>
+      <a data-tab="guard" href="./guard.html">Guard</a>
+    </nav>
+    <main>
+      <div class="card">
+        <h2>Shop</h2>
+        <p class="sub">Each button sends <code>purchase()</code>. EverLoop takes the coins and adds the item, or refuses with <code>insufficient_funds</code>.</p>
+        <div class="grid">
+          <div class="item"><b>Red hat</b><span>25 coins</span><button data-call="purchase" data-item="hat-red" data-price="25">Buy</button></div>
+          <div class="item"><b>Blue kite</b><span>40 coins</span><button data-call="purchase" data-item="kite-blue" data-price="40">Buy</button></div>
+          <div class="item"><b>Sticker</b><span>5 coins</span><button data-call="purchase" data-item="sticker" data-price="5">Buy</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Buy something else</h2>
+        <div class="row">
+          <label>Item <input id="buy-item" value="badge-star" /></label>
+          <label>Price <input id="buy-price" type="number" value="15" min="0" /></label>
+          <button data-call="purchase">purchase()</button>
+          <button data-call="getInventory">getInventory()</button>
+        </div>
+        <p class="sub">Bought so far: <b id="inventory">…</b></p>
+      </div>
+      <div class="card">
+        <h2>What this page got back from EverLoop</h2>
+        <div id="log" data-empty="1">Press a button. Every answer from EverLoop shows up here, newest first.</div>
+      </div>
+    </main>
+    <footer>Page: Shop · each page is a separate HTML file, so opening it makes a new connection to EverLoop.</footer>
+    <script src="../assets/tester.js"></script>
+  </body>
+</html>

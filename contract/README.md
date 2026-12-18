@@ -26,7 +26,11 @@ This directory is **canonical** in `everloop-connector/contract/`. It is **vendo
 
 ## Transport (reused from the connector)
 
-`everloop:init` (+ transferred port) → `everloop:ready` → `everloop:context` → then request/`everloop:confirm` pairs keyed by `event_id`. `targetOrigin` pinned to `play_origin`; host ignores ambient `window` messages; session pass stays host-side. Preview mode (no host within ~1.5s, or `?everloop_preview=`) simulates confirms locally.
+`everloop:hello` (package → host window, connector ≥ 2.1: "a page is here", no data) → `everloop:init` (+ transferred port) → `everloop:ready` → `everloop:context` → then request/`everloop:confirm` pairs keyed by `event_id`. This runs **once per page** the package loads, so multi-page packages work; connectors older than 2.1 send no hello and get the init on the iframe's `load` event.
+
+The init is posted with `targetOrigin "*"`. It has to be: the package iframe is sandboxed without `allow-same-origin`, so its origin is opaque (`"null"`) and a browser silently drops a message addressed to `play_origin` (measured in Chrome). The init carries no secret; the transferred `MessagePort` is the private channel, the host accepts a hello only from its own iframe's window, and the session pass stays host-side. Preview mode (no host within ~1.5s, or `?everloop_preview=`) simulates confirms locally.
+
+To change the contract: edit the files here, then `npm run contract:stamp` (re-stamps `contractHash.txt` and re-vendors inside this repo), then copy the five files to the two CMS repos.
 
 ## Consuming the types (important)
 

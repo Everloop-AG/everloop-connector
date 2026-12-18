@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EverLoop Event Tester — Earn</title>
+    <link rel="stylesheet" href="../assets/app.css" />
+    <script src="../everloop-connector.js"></script>
+  </head>
+  <body data-page="earn">
+    <header class="top">
+      <img src="../assets/logo.svg" alt="" />
+      <div>
+        <h1>EverLoop Event Tester</h1>
+        <span id="mode" class="pill">connecting…</span> <small id="connector-version"></small>
+      </div>
+      <div class="who"><b id="who-name">…</b><br /><span id="who-coins">…</span> coins</div>
+    </header>
+    <nav class="tabs">
+      <a data-tab="home" href="../index.html">Home</a>
+      <a data-tab="earn" href="./earn.html">Earn</a>
+      <a data-tab="shop" href="./shop.html">Shop</a>
+      <a data-tab="save" href="./save.html">Save</a>
+      <a data-tab="log" href="./log.html">Log</a>
+      <a data-tab="guard" href="./guard.html">Guard</a>
+    </nav>
+    <main>
+      <div class="card">
+        <h2>Earn coins</h2>
+        <p class="sub">The package chooses the amount; EverLoop decides what is really credited. While coins are switched off (the pilot) the answer is <code>credited: 0, suppressed: true</code>.</p>
+        <div class="row">
+          <label>Amount <input id="earn-amount" type="number" value="10" min="0" /></label>
+          <label>Source <input id="earn-source" value="practice" /></label>
+          <button class="primary" data-call="earn">earn()</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>What this page got back from EverLoop</h2>
+        <div id="log" data-empty="1">Press a button. Every answer from EverLoop shows up here, newest first.</div>
+      </div>
+    </main>
+    <footer>Page: Earn · each page is a separate HTML file, so opening it makes a new connection to EverLoop.</footer>
+    <script src="../assets/tester.js"></script>
+  </body>
+</html>

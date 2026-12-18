@@ -1,6 +1,6 @@
 /*!
  * everloop-connector.js — the package's ONLY way to talk to EverLoop.
- * v2.0.0 · schema v1 · zero dependencies · framework-agnostic.
+ * v2.1.0 · schema v1 · zero dependencies · framework-agnostic.
  *
  * MODEL (LOCKED — see contract/connector.d.ts + 00-ARCHITECTURE-LOCK.md):
  *   The PACKAGE decides game rules + coin AMOUNTS; EverLoop STORES + GUARDS.
@@ -26,11 +26,17 @@
  *   synthesises a verdict — it relays the server's decision. `status:"rejected"` rejects
  *   the promise; `status:"pending"` is surfaced (offline retry) and the promise waits.
  *
- * HANDSHAKE: everloop:init (+ transferred port) -> everloop:ready -> everloop:context
- *   (initial context + wallet snapshot) -> then request/confirm pairs keyed by event_id.
+ * HANDSHAKE (runs again on EVERY page the package loads, so multi-page packages work):
+ *   everloop:hello (package -> host window: "a page is here", carries no data) ->
+ *   everloop:init (+ transferred port) -> everloop:ready -> everloop:context (initial
+ *   context + wallet snapshot) -> then request/confirm pairs keyed by event_id.
+ *   The hello lets the host answer the moment this script runs instead of waiting for the
+ *   page's load event, so a slow page is never mistaken for "no EverLoop here". Hosts that
+ *   predate the hello still work: they send init on the iframe's load event.
  *
  * PREVIEW MODE: opened outside EverLoop (no host within ~1.5s) or with ?everloop_preview=,
  *   the connector simulates confirms locally so the Edu team can build/test every state.
+ *   If a real host answers after preview started, the connector switches to it (live).
  *   Nothing is ever paid. earn mirrors the coins-OFF pilot (credited:0, suppressed:true);
  *   purchase debits a fake in-memory balance; set/get-state round-trips in memory; reads
  *   are served from window.EVERLOOP_PREVIEW.
@@ -39,9 +45,10 @@
   "use strict";
 
   var SCHEMA_VERSION = 1;
-  var LIB_VERSION = "2.0.0";
+  var LIB_VERSION = "2.1.0";
   var CONFIRM_TIMEOUT_MS = 30000; // reject a pending call if no confirmation ever arrives
   var HANDSHAKE_WAIT_MS = 1500; // if no host init arrives this fast, assume preview
+  var HELLO_RETRY_MS = [0, 200, 600, 1200]; // announce this page to the host until it answers
 
   // ---- internal state -------------------------------------------------------
   var port = null; // the one MessagePort to the EverLoop host (null until handshake)
@@ -51,6 +58,9 @@
   var pending = {}; // event_id -> { resolve, reject, timer }
   var queued = []; // messages made before ready (flushed after context)
   var readyCbs = [];
+  var helloTimers = [];
+  // One id per loaded page, so the host can tell a repeated hello from a new page.
+  var docId = null;
 
   // authoritative snapshot, populated by the host on everloop:context.
   var ctx = null; // Context
@@ -140,7 +150,7 @@
     if (m.type === "everloop:context") {
       ctx = m.context || null;
       walletSnap = m.wallet || null;
-      markReady();
+      markReady(); // no-op if preview already marked us ready; the snapshot above is now the host's
       return;
     }
     if (m.type === "everloop:confirm") {
@@ -180,15 +190,49 @@
     var m = ev.data || {};
     if (m.type !== "everloop:init") return;
     global.removeEventListener("message", onWindowInit);
+    stopHello();
     hostOrigin = ev.origin;
     port = ev.ports[0];
     port.onmessage = onPortMessage;
+    if (preview) {
+      // A real host answered after preview had started (very slow host). Go live: every
+      // call from now on is sent to EverLoop. Calls made during preview were simulated.
+      preview = false;
+      console.warn("[EverLoop] Host connected after preview started — now live. Earlier calls were simulated.");
+    }
     // tell the host we're alive; it replies with everloop:context
     port.postMessage({ type: "everloop:ready", schema_version: SCHEMA_VERSION });
   }
 
+  // Announce this page to the embedding window. The hello carries no data and no secret;
+  // the host only uses it as a cue to send everloop:init to its own iframe. Repeated a few
+  // times in case the host's listener is not attached yet; stops once init arrives.
+  function sayHello() {
+    if (port) return;
+    try {
+      global.parent.postMessage(
+        { type: "everloop:hello", schema_version: SCHEMA_VERSION, doc: docId, connector: LIB_VERSION },
+        "*"
+      );
+    } catch (e) {}
+  }
+  function startHello() {
+    docId = uuid();
+    // The first hello goes out NOW, while this script is still running, so it always
+    // reaches the host before the frame's load event can (the host also offers a port
+    // on load, for older connectors; whichever offer arrives first is the one we take).
+    sayHello();
+    for (var i = 0; i < HELLO_RETRY_MS.length; i++)
+      if (HELLO_RETRY_MS[i] > 0) helloTimers.push(setTimeout(sayHello, HELLO_RETRY_MS[i]));
+  }
+  function stopHello() {
+    for (var i = 0; i < helloTimers.length; i++) clearTimeout(helloTimers[i]);
+    helloTimers = [];
+  }
+
   function startPreviewIfIsolated() {
     if (port) return; // handshake already happened
+    stopHello();
     enterPreview(detectPreset());
   }
 
@@ -363,6 +407,7 @@
   global.addEventListener("message", onWindowInit);
   // If nothing embeds us (opened directly) OR the host never handshakes, go to preview.
   var notInFrame = global.top === global.self;
+  if (!notInFrame) startHello();
   setTimeout(startPreviewIfIsolated, notInFrame ? 0 : HANDSHAKE_WAIT_MS);
 
   global.EverLoop = EverLoop;

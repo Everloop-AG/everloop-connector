@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EverLoop Event Tester — Guard</title>
+    <link rel="stylesheet" href="../assets/app.css" />
+    <script src="../everloop-connector.js"></script>
+  </head>
+  <body data-page="guard">
+    <header class="top">
+      <img src="../assets/logo.svg" alt="" />
+      <div>
+        <h1>EverLoop Event Tester</h1>
+        <span id="mode" class="pill">connecting…</span> <small id="connector-version"></small>
+      </div>
+      <div class="who"><b id="who-name">…</b><br /><span id="who-coins">…</span> coins</div>
+    </header>
+    <nav class="tabs">
+      <a data-tab="home" href="../index.html">Home</a>
+      <a data-tab="earn" href="./earn.html">Earn</a>
+      <a data-tab="shop" href="./shop.html">Shop</a>
+      <a data-tab="save" href="./save.html">Save</a>
+      <a data-tab="log" href="./log.html">Log</a>
+      <a data-tab="guard" href="./guard.html">Guard</a>
+    </nav>
+    <main>
+      <div class="card">
+        <h2>Things EverLoop should refuse</h2>
+        <p class="sub">A package only asks; EverLoop decides. Each button sends something that must be refused. A green line below means EverLoop did its job.</p>
+        <div class="row">
+          <button class="danger" data-call="badAmount" data-expect-refusal>earn with a word as the amount</button>
+          <button class="danger" data-call="tooExpensive" data-expect-refusal>buy something that costs 999,999</button>
+          <button class="danger" data-call="tooBig" data-expect-refusal>save more than EverLoop allows</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>The same request sent twice</h2>
+        <p class="sub">Sends one 1-coin purchase two times with the same id. EverLoop must charge once and give the same answer both times.</p>
+        <div class="row"><button data-call="sameTwice">send it twice</button></div>
+      </div>
+      <div class="card">
+        <h2>What this page got back from EverLoop</h2>
+        <div id="log" data-empty="1">Press a button. Every answer from EverLoop shows up here, newest first.</div>
+      </div>
+    </main>
+    <footer>Page: Guard · each page is a separate HTML file, so opening it makes a new connection to EverLoop.</footer>
+    <script src="../assets/tester.js"></script>
+  </body>
+</html>

@@ -1,16 +1,16 @@
 {
   "packageId": "event-harness",
-  "version": "1.0.0",
-  "title": "EverLoop Event Harness",
+  "version": "1.1.0",
+  "title": "EverLoop Event Tester",
   "level": "demo",
   "entry": "index.html",
   "subject": "demo",
   "activities": [],
   "achievements": [],
-  "rulesHash": "dbd6609bb2bffc59df6bc48233d434f75916519be9484c88932dee5a9fbbcdd9",
-  "contractHash": "d3b2e8bd1bf271eb2d39cfd1331770966e6236e23f8220fed3c4396f4d752e4f",
+  "rulesHash": "0303df176defd74d5171e34c48748ed0a9211f00e2da28a95e4084dee1b8e5ba",
+  "contractHash": "0d7bbdaa5995d4a0f83545c14b6905815b060ba3a02d705ce049bc799cd72d02",
   "connector": {
-    "version": "2.0.0"
+    "version": "2.1.0"
   },
   "schemaVersion": 1
 }

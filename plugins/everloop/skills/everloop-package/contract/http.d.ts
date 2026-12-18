@@ -17,7 +17,7 @@ export const API_BASE = "/api/v1";
 //   403 { remarks: "error", code: "subject_not_enrolled", subject }.
 export interface PlayUrlResponse {
   playUrl: string; // signed CloudFront URL to the package index.html on play.<domain>
-  play_origin: string; // e.g. "https://play.agrader.sg" — handshake targetOrigin + iframe src origin
+  play_origin: string; // e.g. "https://play.agrader.sg" — the iframe src origin (the handshake targets "*", see messages.d.ts)
   sessionPass: string; // HMAC session pass — HOST-ONLY; never transferred into the iframe
   launch_id: string;
   subject: string;
@@ -148,16 +148,41 @@ export interface InitUploadResponse {
 // GET /packages/:packageId/versions/:version/preview-url   (adminAuth VIEW_PACKAGES)
 //   For a staged, published or retired version. Returns a signed URL and sets
 //   prefix-scoped signed cookies on play.<domain>, like the student play-url, but
-//   creates NO launch and NO session pass: the package runs in the connector's
-//   local preview mode, so nothing is saved or paid.
+//   creates NO launch and NO session pass. The admin preview page plays the host
+//   itself: it answers the package's handshake, lists every message the package
+//   sends, checks each one with POST .../preview-events and replies with a simulated
+//   confirm, so nothing is saved or paid.
 export interface AdminPreviewUrlResponse {
   remarks: "success";
   payload: {
     playUrl: string;
     play_origin: string;
     package_id: string;
+    name: string; // the package's display name
+    subject: string | null; // the package's subject (used for the simulated context)
     version: string;
     state: string;
+  };
+}
+
+// POST /packages/:packageId/versions/:version/preview-events   (adminAuth VIEW_PACKAGES)
+//   body = exactly one RequestMessage, verbatim as the package sent it during an admin
+//   preview. Checked with the SAME validator as POST /launches/:launchId/events, so
+//   "valid" means the real endpoint would accept it. Nothing is stored, paid or saved;
+//   the admin preview host simulates the confirm in the browser, using `rules` so the
+//   simulation follows the server's current settings instead of a hard-coded guess.
+export interface PreviewEventResponse {
+  remarks: "success";
+  payload: {
+    valid: boolean;
+    reject_reason?: string; // "schema_validation_failed" when not valid
+    errors?: string[]; // what is wrong with the message, for the package author
+    rules: {
+      rewards_enabled: boolean; // false = pilot: earn is accepted with credited 0, suppressed true
+      max_single_earn: number; // an earn above this is rejected "amount_too_large"
+      daily_cap: number; // coins one student can earn per subject per day
+      save_state_max_bytes: number; // a set-state blob above this is rejected "blob_too_large"
+    };
   };
 }
 

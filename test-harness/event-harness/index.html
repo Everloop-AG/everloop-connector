@@ -3,198 +3,58 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>EverLoop Event Harness</title>
-    <!-- The connector must load BEFORE the app's own scripts. -->
+    <title>EverLoop Event Tester — Home</title>
+    <link rel="stylesheet" href="./assets/app.css" />
     <script src="./everloop-connector.js"></script>
-    <style>
-      body { font-family: system-ui, sans-serif; max-width: 640px; margin: 1.5rem auto; padding: 0 1rem; color: #222; }
-      h1 { font-size: 1.25rem; margin-bottom: .25rem; }
-      h2 { font-size: .95rem; margin: 1.1rem 0 .35rem; color: #184783; }
-      .sub { color: #666; font-size: .85rem; margin-top: 0; }
-      .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .35rem 0; }
-      button { font: inherit; padding: .4rem .7rem; cursor: pointer; border: 1px solid #ccc; border-radius: 8px; background: #fff; }
-      button:hover { border-color: #184783; }
-      button.primary { background: #f1592a; color: #fff; border-color: #f1592a; }
-      input { font: inherit; padding: .3rem .5rem; border: 1px solid #ccc; border-radius: 6px; width: 7rem; }
-      .pill { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .75rem; font-weight: 600; }
-      .pill.host { background: #e6f4ea; color: #0a5; }
-      .pill.preview { background: #fff3e0; color: #b36b00; }
-      .snap { background: #f3f6ff; border-radius: 8px; padding: .5rem .75rem; font: .8rem/1.5 ui-monospace, monospace; }
-      .snap b { color: #184783; }
-      ul { margin: .25rem 0; padding-left: 1.1rem; }
-      #log { margin-top: 1rem; padding: .6rem .75rem; background: #111; color: #d7e3ff; border-radius: 8px;
-             white-space: pre-wrap; font: .78rem/1.45 ui-monospace, monospace; max-height: 260px; overflow: auto; }
-      .ok { color: #7CFC9B; }
-      .bad { color: #ff9b9b; }
-    </style>
   </head>
-  <body>
-    <h1>EverLoop Event Harness <span id="mode" class="pill"></span></h1>
-    <p class="sub">Fires every connector call so EverLoop can receive and validate each event type.
-       Every write carries a fresh <code>event_id</code>. Watch the backend console for the matching
-       <code>[PnP][events]</code> line.</p>
-
-    <div class="snap" id="snapshot">context: … · wallet: … · inventory: …</div>
-
-    <h2>reads</h2>
-    <div class="row">
-      <button data-call="getContext">getContext()</button>
-      <button data-call="getWallet">getWallet(subject)</button>
-      <button data-call="getInventory">getInventory(subject)</button>
-    </div>
-    <p class="sub">getContext / getWallet are served from the handshake snapshot (no round-trip);
-       getInventory always reaches EverLoop.</p>
-
-    <h2>earn — the package decides the amount</h2>
-    <div class="row">
-      <input id="earn-amount" type="number" value="10" />
-      <input id="earn-source" value="practice" style="width:9rem" />
-      <button data-call="earn">earn()</button>
-    </div>
-    <p class="sub">Coins-OFF pilot → expect <code>credited:0, suppressed:true</code> (recorded + audited, nothing paid).</p>
-
-    <h2>purchase — spend coins on an item</h2>
-    <div class="row">
-      <input id="buy-item" value="hat-red" style="width:9rem" />
-      <input id="buy-price" type="number" value="25" />
-      <button data-call="purchase">purchase()</button>
-    </div>
-    <p class="sub">Needs a seeded balance (see README). On reject expect <code>insufficient_funds</code>.</p>
-
-    <h2>setState / getState — opaque save-slot round-trip</h2>
-    <div class="row">
-      <input id="state-slot" value="progress" />
-      <input id="state-blob" value="level 3, 2 stars" style="width:11rem" />
-      <button data-call="setState">setState()</button>
-      <button data-call="getState">getState()</button>
-    </div>
-
-    <h2>logEvent — append-only; the package defines the meaning</h2>
-    <div class="row">
-      <input id="log-type" value="harness-ping" style="width:11rem" />
-      <button data-call="logEvent">logEvent()</button>
-    </div>
-
-    <h2>run the whole set</h2>
-    <div class="row">
-      <button class="primary" data-call="runAll">Run all events →</button>
-    </div>
-
-    <div id="log">booting…</div>
-
-    <script>
-      // Ordinary app logic. No network, no storage — everything goes through window.EverLoop.
-      var SUBJECT = "demo";
-
-      // Fresh event_id per write (idempotency key). Matches ^[A-Za-z0-9_-]{8,64}$.
-      function rid() {
-        if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-        return "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx".replace(/x/g, function () {
-          return ((Math.random() * 16) | 0).toString(16);
-        });
-      }
-
-      function log(line, cls) {
-        var el = document.getElementById("log");
-        var tag = cls ? ('<span class="' + cls + '">' + line + "</span>") : line;
-        el.innerHTML = tag + "\n" + el.innerHTML;
-      }
-      function show(label, payload) {
-        log("• " + label + " → " + JSON.stringify(payload), "ok");
-      }
-      function fail(label, err) {
-        log("• " + label + " ✗ " + (err && (err.reject_reason || err.message) || err), "bad");
-      }
-
-      async function refreshSnapshot() {
-        try {
-          var ctx = await EverLoop.getContext();
-          var w = await EverLoop.getWallet(ctx.subject);
-          var inv = await EverLoop.getInventory(ctx.subject);
-          document.getElementById("snapshot").innerHTML =
-            "<b>student</b> " + (ctx.studentName || "—") +
-            " · <b>subject</b> " + ctx.subject +
-            " · <b>level</b> " + (ctx.level || "—") +
-            " · <b>AY</b> " + ctx.academicYear +
-            "<br><b>wallet</b> " + w.balance + " coins (lifetime " + w.lifetime_earned + ")" +
-            " · <b>inventory</b> " + (inv.length ? inv.map(function (i) { return i.item_key; }).join(", ") : "empty");
-        } catch (e) { fail("refresh", e); }
-      }
-
-      // --- one handler per connector call -------------------------------------
-      var calls = {
-        getContext: async function () { show("getContext", await EverLoop.getContext()); },
-        getWallet: async function () { show("getWallet", await EverLoop.getWallet(SUBJECT)); },
-        getInventory: async function () { show("getInventory", await EverLoop.getInventory(SUBJECT)); },
-
-        earn: async function () {
-          var amount = Number(document.getElementById("earn-amount").value);
-          var source = document.getElementById("earn-source").value || "practice";
-          show("earn(" + amount + ", " + source + ")", await EverLoop.earn({
-            subject: SUBJECT, amount: amount, source: source, event_id: rid(),
-          }));
-          await refreshSnapshot();
-        },
-
-        purchase: async function () {
-          var item_key = document.getElementById("buy-item").value || "hat-red";
-          var price = Number(document.getElementById("buy-price").value);
-          show("purchase(" + item_key + ", " + price + ")", await EverLoop.purchase({
-            subject: SUBJECT, item_key: item_key, price: price, event_id: rid(),
-          }));
-          await refreshSnapshot();
-        },
-
-        setState: async function () {
-          var slot = document.getElementById("state-slot").value || "progress";
-          var blob = { note: document.getElementById("state-blob").value, savedAtMs: Date.now() };
-          show("setState('" + slot + "')", await EverLoop.setState(slot, blob));
-        },
-        getState: async function () {
-          var slot = document.getElementById("state-slot").value || "progress";
-          show("getState('" + slot + "')", await EverLoop.getState(slot));
-        },
-
-        logEvent: async function () {
-          var type = document.getElementById("log-type").value || "harness-ping";
-          show("logEvent('" + type + "')", await EverLoop.logEvent({
-            type: type, subject: SUBJECT, data: { at: new Date().toISOString() }, event_id: rid(),
-          }));
-        },
-
-        runAll: async function () {
-          log("── running all events ──");
-          for (var i = 0; i < ORDER.length; i++) {
-            try { await calls[ORDER[i]](); }
-            catch (e) { fail(ORDER[i], e); }
-          }
-          log("── done ──");
-        },
-      };
-      var ORDER = ["getContext", "getWallet", "getInventory", "earn", "setState", "getState", "logEvent", "purchase"];
-
-      // Wire every button to its handler.
-      Array.prototype.forEach.call(document.querySelectorAll("button[data-call]"), function (btn) {
-        btn.onclick = async function () {
-          var name = btn.getAttribute("data-call");
-          try { await calls[name](); }
-          catch (e) { fail(name, e); }
-        };
-      });
-
-      // --- boot: paint from EverLoop once the handshake (or preview) completes --
-      EverLoop.onReady(async function () {
-        var ctx = await EverLoop.getContext();
-        SUBJECT = ctx.subject;
-        var modeEl = document.getElementById("mode");
-        if (EverLoop.isPreview()) { modeEl.textContent = "PREVIEW"; modeEl.className = "pill preview"; }
-        else { modeEl.textContent = "LIVE · EverLoop"; modeEl.className = "pill host"; }
-        document.getElementById("log").textContent =
-          (EverLoop.isPreview()
-            ? "Preview mode — confirms simulated locally, nothing hits the backend."
-            : "Connected to EverLoop host. Click a button; each event is relayed to the backend.");
-        await refreshSnapshot();
-      });
-    </script>
+  <body data-page="home">
+    <header class="top">
+      <img src="./assets/logo.svg" alt="" />
+      <div>
+        <h1>EverLoop Event Tester</h1>
+        <span id="mode" class="pill">connecting…</span> <small id="connector-version"></small>
+      </div>
+      <div class="who"><b id="who-name">…</b><br /><span id="who-coins">…</span> coins</div>
+    </header>
+    <nav class="tabs">
+      <a data-tab="home" href="./index.html">Home</a>
+      <a data-tab="earn" href="./pages/earn.html">Earn</a>
+      <a data-tab="shop" href="./pages/shop.html">Shop</a>
+      <a data-tab="save" href="./pages/save.html">Save</a>
+      <a data-tab="log" href="./pages/log.html">Log</a>
+      <a data-tab="guard" href="./pages/guard.html">Guard</a>
+    </nav>
+    <main>
+      <div class="card">
+        <h2>Who EverLoop says is playing</h2>
+        <p class="sub">Read with <code>getContext()</code> and <code>getWallet()</code>. The package never decides these.</p>
+        <dl class="facts">
+          <dt>Student</dt><dd id="fact-student">…</dd>
+          <dt>Subject</dt><dd id="fact-subject">…</dd>
+          <dt>Level</dt><dd id="fact-level">…</dd>
+          <dt>Academic year</dt><dd id="fact-year">…</dd>
+          <dt>Lesson week</dt><dd id="fact-week">…</dd>
+          <dt>Coins</dt><dd id="fact-coins">…</dd>
+          <dt>Bought so far</dt><dd id="inventory">…</dd>
+          <dt>Saved progress</dt><dd id="saved-on-home">…</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <h2>Send every event in one go</h2>
+        <p class="sub">Runs getContext, getWallet, earn, setState, getState, logEvent, purchase and getInventory, one after another.</p>
+        <div class="row">
+          <button class="primary" data-call="runAll">Run every event</button>
+          <button data-call="getContext">getContext()</button>
+          <button data-call="getWallet">getWallet()</button>
+          <button data-call="getInventory">getInventory()</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>What this page got back from EverLoop</h2>
+        <div id="log" data-empty="1">Press a button. Every answer from EverLoop shows up here, newest first.</div>
+      </div>
+    </main>
+    <footer>Page: Home · each page is a separate HTML file, so opening it makes a new connection to EverLoop.</footer>
+    <script src="./assets/tester.js"></script>
   </body>
 </html>

@@ -1,7 +1,7 @@
 {
   "name": "everloop",
-  "description": "Make a web app EverLoop-ready: check house rules, inject the connector, wire the data-layer API (getContext/getWallet/getInventory/getState + setState/earn/purchase/logEvent), build manifest.json with stable IDs, and pack an upload-ready zip.",
-  "version": "2.0.0",
+  "description": "Make a web app EverLoop-ready: find the real website folder, add the connector, check the house rules, and pack a zip (index.html at the top) that has been proved to load on EverLoop.",
+  "version": "2.1.0",
   "author": {
     "name": "EverLoop / Agrader"
   }
